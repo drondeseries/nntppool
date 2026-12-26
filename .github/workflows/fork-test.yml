@@ -1,0 +1,86 @@
+name: Fork Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to test
+        required: true
+        type: string
+        default: main
+      packages:
+        description: Space-separated Go package patterns (empty skips Go tests)
+        required: false
+        type: string
+        default: ./...
+      run:
+        description: Optional go test -run regex
+        required: false
+        type: string
+        default: ""
+      race:
+        description: Run Go tests with -race
+        required: false
+        type: boolean
+        default: true
+      postgres:
+        description: Request a PostgreSQL test target
+        required: false
+        type: boolean
+        default: false
+      web:
+        description: Request a web test target
+        required: false
+        type: boolean
+        default: false
+      sdk:
+        description: Request an SDK test target
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go tests
+    if: inputs.packages != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run Go tests
+        shell: bash
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          RUN_PATTERN: ${{ inputs.run }}
+          RACE: ${{ inputs.race }}
+        run: |
+          read -r -a pkgs <<< "$PACKAGES"
+          args=(-count=1)
+          if [ "$RACE" = "true" ]; then args+=(-race); fi
+          if [ -n "$RUN_PATTERN" ]; then args+=(-run "$RUN_PATTERN"); fi
+          go test "${args[@]}" "${pkgs[@]}"
+
+  unsupported-targets:
+    name: Optional stack inputs
+    if: inputs.postgres || inputs.web || inputs.sdk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain unsupported targets
+        env:
+          POSTGRES: ${{ inputs.postgres }}
+          WEB: ${{ inputs.web }}
+          SDK: ${{ inputs.sdk }}
+        run: |
+          if [ "$POSTGRES" = "true" ]; then echo "::notice::nntppool has no PostgreSQL integration target."; fi
+          if [ "$WEB" = "true" ]; then echo "::notice::nntppool is a Go library/CLI with no web target."; fi
+          if [ "$SDK" = "true" ]; then echo "::notice::nntppool has no separate SDK package."; fi
